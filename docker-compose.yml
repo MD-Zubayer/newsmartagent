@@ -1,0 +1,119 @@
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    volumes:
+      - ./data/db:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=new_smart_db
+      - POSTGRES_USER=zubayer
+      - POSTGRES_PASSWORD=mypassword 
+    restart: always
+  
+  redis:
+    image: redis:7-alpine
+    container_name: jwtauth-redis
+    restart: always
+  web:
+    build: .
+    container_name: jwtauth-web-1
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app
+    ports:
+        - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgres://zubayer:mypassword@db:5432/new_smart_db
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+
+  celery_worker:
+    build: .
+    container_name: jwtauth-celery_worker
+    command: celery -A jwtauth worker -l info
+    volumes:
+      - .:/app
+    env_file:
+      - .env
+    
+    environment:
+      - DATABASE_URL=postgres://zubayer:mypassword@db:5432/new_smart_db
+      - REDIS_URL=redis://redis:6379/0
+
+    depends_on:
+      - db
+      - redis
+
+  celery_beat:
+    build: .
+    container_name: jwtauth-celery_beat
+    command: celery -A jwtauth beat -l info
+    volumes:
+      - .:/app
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgres://zubayer:mypassword@db:5432/new_smart_db
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    ports:
+      - "5678:5678"
+    environment:
+      N8N_HOST: n8n.newsmartagent.com
+      WEBHOOK_URL: https://n8n.newsmartagent.com
+      GENERIC_TIMEZONE: Asia/Dhaka
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - web
+      - redis
+    restart: always 
+  evolution_api:
+    image: atendai/evolution-api:latest
+    container_name: evolution_api
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      # ১. অথেন্টিকেশন (নতুন নাম অনুযায়ী)
+      - AUTHENTICATION_TYPE=apikey
+      - AUTHENTICATION_API_KEY=B6E162E8DAC7-4972-9233-4CC51B2A3109
+      
+      # ২. ডাটাবেজ কনফিগারেশন (সঠিক ফরম্যাট)
+      # - DATABASE_ENABLED=true
+      - DATABASE_PROVIDER=postgresql
+      - DATABASE_CONNECTION_URI=postgres://zubayer:mypassword@db:5432/new_smart_db?sslmode=disable
+      - DATABASE_CONNECTION_CLIENT_NAME=evolution
+      - DATABASE_ENABLED=false
+      - CACHE_REDIS_ENABLED=false
+      - CONFIG_SESSION_STORE_TYPE=file
+      - CONFIG_SESSION_STORE_SAVE_DATA_INSTANCE=true
+      # ৩. রেডিস (কানেক্ট করতে চাইলে নিচের মতো দিন)
+      # - CACHE_REDIS_ENABLED=true
+      - CACHE_REDIS_URI=redis://redis:6379/0
+      
+      # ৪. সার্ভার সেটিংস
+      - SERVER_URL=http://localhost:8080
+    volumes:
+      - evolution_instances:/evolution/instances
+    depends_on:
+      - db
+      - redis
+
+
+volumes:
+  pgdata:
+  n8n_data:
+  evolution_store:
+  evolution_instances:
