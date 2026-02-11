@@ -39,20 +39,21 @@ def get_gemini_embedding(text):
     
 
 
+import hashlib
 
 def sync_spreadsheet_to_knowledge(user, grid_data):
-    # ১. হেডার তৈরি (Row 0)
+    # ১. হেডারগুলো নিয়ে একটি সর্টেড ডিকশনারি তৈরি (অর্ডার ফিক্সড করার জন্য)
+    header_keys = sorted([k for k in grid_data.keys() if k.startswith('0-')])
     headers = {
-        k.split('-')[1]: str(v).replace("*", "").strip() 
-        for k, v in grid_data.items() if k.startswith('0-')
+        k.split('-')[1]: str(grid_data[k]).strip() 
+        for k in header_keys
     }
     
-    # ২. হেডারের একটি ইউনিক হ্যাশ তৈরি করুন
-    # এতে হেডার বদলালে এই হ্যাশ বদলে যাবে
-    header_string = "".join([f"{k}:{v}" for k, v in sorted(headers.items())])
-    header_hash = hashlib.md5(header_string.encode()).hexdigest()
+    # হেডার হ্যাশ (সবসময় একই অর্ডারে স্ট্রিং তৈরি হবে)
+    header_content = "|".join([f"{c}:{headers[c]}" for c in sorted(headers.keys())])
+    header_hash = hashlib.md5(header_content.encode()).hexdigest()
 
-    # ৩. ডাটা রো অনুযায়ী সাজানো
+    # ২. ডাটা রো প্রসেস করা
     rows = {}
     for k, v in grid_data.items():
         if '-' not in k or k.startswith('0-'): continue
@@ -63,40 +64,39 @@ def sync_spreadsheet_to_knowledge(user, grid_data):
     updated_count = 0
 
     for r_idx, cols in rows.items():
-        # ৪. হ্যাশ তৈরিতে এখন ডাটার সাথে Header Hash-ও যুক্ত করুন
-        # এতে হেডার বদলালেই সব রো 'Changed' হিসেবে ডিটেক্ট হবে
-        data_string = "".join([f"{c}:{v}" for c, v in sorted(cols.items())])
-        combined_hash = hashlib.md5((data_string + header_hash).encode()).hexdigest()
+        # ৩. ডাটা স্ট্রিং তৈরির সময় কলাম আইডি সর্ট করা বাধ্যতামূলক
+        sorted_cols = sorted(cols.keys())
+        data_content = "|".join([f"{c}:{cols[c]}" for c in sorted_cols])
         
-        # ডাটাবেস চেক (আমরা এখন শুধু একটি হ্যাশ ফিল্ডে সব চেক করছি)
+        # কম্বাইন্ড হ্যাশ: ডাটা + হেডার হ্যাশ
+        combined_hash = hashlib.md5((data_content + header_hash).encode()).hexdigest()
+        
         obj, created = SpreadsheetKnowledge.objects.get_or_create(
             user=user, 
             row_id=f"row_{r_idx}", 
             defaults={'column_hashes': {}, 'content': ''}
         )
 
-        # ৫. স্মার্ট চেক: কম্বাইন্ড হ্যাশ না মিললে আপডেট হবে
-        # এখানে 'header_hash' কি-টি আমরা column_hashes ডিকশনারিতে সেভ করে রাখব
-        current_db_hash = obj.column_hashes.get('combined_hash')
+        # ৪. ডাটাবেসের হ্যাশ চেক
+        old_hash = obj.column_hashes.get('combined_hash')
 
-        if created or current_db_hash != combined_hash:
-            print(f"[DEBUG] Row {r_idx} processing (Header or Data changed)...")
+        if created or old_hash != combined_hash:
+            print(f"[DEBUG] Row {r_idx} Changed! Updating...")
             
-            row_text = ", ".join([f"{headers.get(c, f'col_{c}')}: {v}" for c, v in cols.items()])
+            # কন্টেন্ট তৈরি (সর্টেড অর্ডারে)
+            row_text = ", ".join([f"{headers.get(c, f'col_{c}')}: {cols[c]}" for c in sorted_cols])
             
             vector = get_gemini_embedding(row_text)
             if vector:
                 obj.content = row_text
-                # নতুন হ্যাশ সেভ করে রাখা
                 obj.column_hashes = {'combined_hash': combined_hash}
                 obj.embedding = vector
                 obj.save()
                 updated_count += 1
         else:
-            print(f"[DEBUG] Row {r_idx} matches. Skipping.")
+            print(f"[DEBUG] Row {r_idx} No change. Skipping.")
 
     return updated_count
-
 
 
 

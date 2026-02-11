@@ -18,6 +18,8 @@ import time
 from embedding.models import SpreadsheetKnowledge
 from pgvector.django import CosineDistance
 from embedding.utils import get_gemini_embedding
+from settings.models import AgentSettings
+from users.models import OrderForm
 
 @shared_task
 def process_ai_reply_task(data):
@@ -43,67 +45,59 @@ def process_ai_reply_task(data):
         print(f'Error: Agent not found for page_id {page_id} - {e}')
         return
 
+    # order settings 
+    order_instruction = ""
+    try:
+        settings, created = AgentSettings.objects.get_or_create(user=agent_config.user)
+
+        if settings.is_order_enable:
+            try:
+                order_form = OrderForm.objects.get(user=agent_config.user)
+                link = f'http://localhost:3000/orders/{order_form.form_id}'
+                order_instruction = f"If user wants to buy/order, strictly give this link: {link}."
+            except OrderForm.DoesNotExist:
+                order_instruction = "If they want to buy, say order form is not ready yet."
+        else:
+            order_instruction = "Online ordering is currently closed. Ask them to contact support for manual orders."
+    except Exception as e:
+        print(f"Settings Error: {e}")
+        order_instruction = "Handle orders politely."
     
 
-     # Keyword-based spreadsheet filtering logic
+     #<!----------------- 1. RAG logic start (Keyword filtering excluded) --------------!>
     sheet_context = ""
     extra_instruction = ""
 
-
-    from datasheet.models import Spreadsheet
-    sheet = Spreadsheet.objects.filter(user=agent_config.user).first()
-    if sheet and sheet.data:
-        all_grid_data = sheet.data.get('data', sheet.data)
-        # Splitting messages into lowercase words
-        print(f'Debugin Spreadsheet data before processing: {all_grid_data}')
-        user_words = set(text.lower().split())
-        # clean grid data
+    try:
 
 
-        rows_dict, all_values_for_matching = processor_spreadsheet_data(all_grid_data, text)
-        print(f'Debugin spreadsheet data after process: {rows_dict} | {all_grid_data}')
+        #<!------------------- Convert user message to vector -----------------------!>
+        query_vector = get_gemini_embedding(text)
+        print(f"DEBUG: Vector Generated: {True if query_vector else False}")
+        if query_vector:
+            #<!------------------ Finding the 3 most relevant rows from a vector database ---------------!>
+            related_docs = SpreadsheetKnowledge.objects.filter(
+                user=agent_config.user
+            ).annotate(
+                distance=CosineDistance('embedding', query_vector)
+            ).order_by('distance')[:3]
 
-
-        # Create an auto-keyword list from all values ​​in the spreadsheet (Product names, models, etc.)
-        # If any words in the message match the data in the spreadsheet
-        if user_words.intersection(all_values_for_matching):
-            is_keyword_matched = True
-            print(f">>> Auto-Matched Product/Model from Sheet!")
-
-    # If auto-matching does not work, then check manual keywords (e.g. price, offer, location)
-    if not is_keyword_matched and agent_config.custom_keywords:
-        manual_keywords = [k.strip().lower() for k in agent_config.custom_keywords.split(',')]
-        if any(word in text.lower() for word in manual_keywords):
-            is_keyword_matched = True
-
-    # Only if a match is found, the data will be added to the prompt.
-    if is_keyword_matched:
-        matched_content = []
-        for r_idx, values in rows_dict.items():
-            row_text = ' '.join(values).lower()
-            if any(word in row_text for word in user_words):
-                matched_content.append(" | ".join(values))
-
-        if not matched_content:
-            matched_content = [" | ".join(rows_dict[r]) for r in list(rows_dict.keys())[:5]]
-
-                        
-        clean_data = "\n".join(matched_content[:7])
-
-        sheet_context = f"\n[DATA]:\n{clean_data}"
-        extra_instruction = "Use [DATA] else follow system prompt."
-
-              
-    else:
-        has_target_word = any(word in text.lower() for word in TARGET_KEYWORDS)
-
-        
-        if has_target_word or len(text) > 15:
-            MissingRequirement.objects.create(ai_agent=agent_config, question=text, 
-                sender_id=sender_id)
-            print(f">>> Tracked: {text}")
+       
+            if related_docs and related_docs[0].distance < 0.45:
+                
+                matched_content = [doc.content for doc in related_docs]
+                clean_data = "\n".join(matched_content)
+                sheet_context = f"\n[DATA]:\n{clean_data}"
+                extra_instruction = f"\nAnswer short using [DATA] only. No bold/markdown. {order_instruction} End with: I can help more?"
+                print(f">>> RAG Match Found! Top Distance: {related_docs[0].distance}")
+            else:
+                sheet_context = ""
+                extra_instruction = f"\nIf not found in [DATA], ask them to wait. {order_instruction}"
+                print(f">>> Weak Match (Distance: {related_docs[0].distance if related_docs else 'N/A'}). Skipping context.")
+    except Exception as e:
+        print(f"RAG Search Error: {e}")
+        extra_instruction = " Answer politely. If data missing, ask to wait. {order_instruction}"
     
-        extra_instruction = " Be honest. If data not found, ask user to wait or check our catalog."
 
     page_access_token = agent_config.access_token
     # save user message
@@ -166,7 +160,7 @@ def process_ai_reply_task(data):
             total_tokens = ai_response.get('total_tokens', 0)
 
             response_status = ai_response.get('status')
-
+            reply = reply.replace('**', '').replace('*', '')
             # --- DEBUG START ---
 
             print(f"🔍 DEBUG: Status from AI: '{response_status}'")

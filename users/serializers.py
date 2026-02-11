@@ -2,7 +2,7 @@ from rest_framework import serializers
 from users.models import User, Subscription, Offer, Profile, Payment
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.exceptions import InvalidToken
-
+from users.models import CustomerOrder, OrderForm
 
 
 
@@ -122,3 +122,26 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         subscription = super().create(validated_data)
         return subscription
 
+
+class CustomerOrderSerializer(serializers.ModelSerializer):
+    
+    form_id = serializers.UUIDField(write_only=True, required=False)
+
+    class Meta:
+        model = CustomerOrder
+        fields = ['id', 'form_id', 'customer_name', 'phone_number', 'district', 'upazila', 'address', 'product_name','status', 'extra_info', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at']
+
+    def create(self, validated_data):
+        form_id = validated_data.pop('form_id', None)
+        if not form_id:
+            raise serializers.ValidationError({"form_id": "Form ID is required to place an order."})
+        
+        
+        try:
+            order_form = OrderForm.objects.get(form_id=form_id)
+            user = order_form.user
+        except OrderForm.DoesNotExist:
+            raise serializers.ValidationError({"form_id": "Invalid Form ID."})
+
+        return CustomerOrder.objects.create(user=user, **validated_data)

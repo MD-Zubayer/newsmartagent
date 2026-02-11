@@ -4,6 +4,8 @@ from django.contrib import admin
 from django.contrib.auth import admin as auth_admin
 from django.utils.translation import gettext_lazy as _
 
+from .models import OrderForm, CustomerOrder
+
 from users.forms import UserAdminChangeForm, UserAdminCreationForm
 from .models import User, Profile, Payment, Offer, Subscription, Platform
 
@@ -120,3 +122,52 @@ class SubscriptionAdmin(admin.ModelAdmin):
     list_display = ('profile', 'offer', 'start_date', 'end_date', 'is_active', 'created_at')
     list_filter = ('is_active',)
     search_fields = ('profile__user__email', 'offer__name')
+
+
+
+
+
+@admin.register(OrderForm)
+class OrderFormAdmin(admin.ModelAdmin):
+    # কোন কলামগুলো লিস্টে দেখাবে
+    list_display = ('user', 'form_id', 'created_at')
+    
+    # ইউজার এবং ইউনিক আইডি দিয়ে সার্চ করার অপশন
+    search_fields = ('user__username', 'user__profile__unique_id', 'form_id')
+    
+    # তৈরি হওয়ার তারিখ দিয়ে ফিল্টার
+    list_filter = ('created_at',)
+    
+    # form_id যেহেতু অটো-জেনারেটেড, তাই এটি এডিট করা যাবে না
+    readonly_fields = ('form_id', 'created_at')
+
+@admin.register(CustomerOrder)
+class CustomerOrderAdmin(admin.ModelAdmin):
+    # অ্যাডমিন প্যানেলে অর্ডারের সারসংক্ষেপ দেখার জন্য
+    list_display = ('customer_name', 'user', 'product_name', 'status', 'extra_info', 'district', 'upazila', 'created_at')
+    
+    # স্ট্যাটাস এবং তারিখ অনুযায়ী ফিল্টার
+    list_filter = ('status', 'created_at', 'updated_at')
+    
+    # কাস্টমারের নাম, ফোন বা ইউজারের ইমেইল দিয়ে সার্চ
+    search_fields = ('customer_name', 'phone_number', 'user__email', 'product_name')
+    
+    # সরাসরি লিস্ট ভিউ থেকেই স্ট্যাটাস পরিবর্তন করার সুবিধা
+    list_editable = ('status',)
+    
+    # ডাটা এন্ট্রি করার সময় কিছু ফিল্ড রিড-অনলি রাখা ভালো
+    readonly_fields = ('created_at', 'updated_at')
+    
+    # অর্ডারের ডিটেইলস পেজকে সুন্দরভাবে সাজানো
+    fieldsets = (
+        ('Customer Info', {
+            'fields': ('customer_name', 'phone_number', 'address')
+        }),
+        ('Order Details', {
+            'fields': ('user', 'product_name', 'extra_info', 'status')
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',), # এটি ডিফল্টভাবে হাইড থাকবে
+        }),
+    )

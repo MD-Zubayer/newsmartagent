@@ -7,7 +7,7 @@ from rest_framework.routers import DefaultRouter
 from users.views import (
     UserViewSet, LoginView, LogoutView, ForgotPasswordView, 
     ResetPasswordView, OfferViewSet, SubscriptionViewSet, 
-    CookieTokenRefreshView, CookieTokenVerifyView
+    CookieTokenRefreshView, CookieTokenVerifyView, OrderSubmitView
 )
 from payments.views import PaymentViewSet
 from webhooks import views as webhook_views
@@ -18,7 +18,7 @@ router.register(r'users', UserViewSet, basename='user')
 router.register(r'offers', OfferViewSet, basename='offer')
 router.register(r'subscriptions', SubscriptionViewSet, basename='subscription')
 router.register(r'payments', PaymentViewSet, basename='payment')
-
+router.register(r'orders', OrderSubmitView, basename='order')
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('accounts/', include('allauth.urls')),

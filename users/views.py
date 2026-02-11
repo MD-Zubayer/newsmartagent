@@ -1,8 +1,8 @@
 from django.shortcuts import render
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
-from rest_framework import viewsets
+from rest_framework import viewsets, permissions
 from rest_framework_simplejwt.tokens import RefreshToken
 from .models import User, Profile, Payment, Subscription, Offer
 from .serializers import UserSerializer, OfferSerializer, SubscriptionSerializer
@@ -20,7 +20,8 @@ from users.serializers import CookieTokenRefreshSerializer
 from rest_framework_simplejwt.serializers import TokenVerifySerializer
 from django.utils.timezone import now
 from datasheet.models import Spreadsheet
-
+from users.models import CustomerOrder, OrderForm
+from users.serializers import CustomerOrderSerializer
 # Create your views here.
 # Custom refresh token serializers, this set token to cookies after refresh
 
@@ -95,7 +96,7 @@ class UserViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['create_user']:
             return [AllowAny()]
-        elif self.action in ['me']:
+        elif self.action in ['me', 'get_form_id']:
             return [IsAuthenticated()]
         return [IsAdminUser()]
 
@@ -111,7 +112,12 @@ class UserViewSet(viewsets.ModelViewSet):
         data['sheet_id'] = first_sheet.id if first_sheet else None
 
         return Response(data)
-        
+    @action(detail=False, methods=['get'], url_path='get-form-id')
+    def get_form_id(self, request):
+        # OneToOneField থাকলে সরাসরি অ্যাক্সেস করা যায়
+        # যদি order_form না থাকে তবে create হবে
+        order_form, created = OrderForm.objects.get_or_create(user=request.user)
+        return Response({'form_id': str(order_form.form_id)})   
 
     @action(detail=False, methods=['post'], url_path='create_user', permission_classes=[AllowAny] )
     def create_user(self, request):
@@ -313,3 +319,43 @@ class SubscriptionViewSet(viewsets.ModelViewSet):
         
                 
                 
+class OrderSubmitView(viewsets.ModelViewSet):
+    queryset = CustomerOrder.objects.all()
+    serializer_class = CustomerOrderSerializer
+    
+    def get_permissions(self):
+        if self.action == 'create':
+            return [permissions.AllowAny()]
+
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        if self.request.user.is_authenticated:
+            return CustomerOrder.objects.filter(user=self.request.user).order_by('-created_at')
+        return CustomerOrder.objects.none()
+
+    def perform_create(self, serializer):
+        return serializer.save()
+    
+    def perform_update(self, serializer):
+        serializer.save()
+
+
+
+
+
+def get_order_form_link(user):
+    
+    try:
+        order_form = OrderForm.objects.get(user=user)
+
+
+        frontend_base_url = 'http://localhost:3000/orders'
+
+
+       
+        return f'{frontend_base_url}/{order_form.form_id}'
+    except OrderForm.DoesNotExist:
+        return None
+
+

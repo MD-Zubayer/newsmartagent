@@ -8,6 +8,7 @@ import random
 from datetime import datetime, timedelta
 from django.utils import timezone
 from django.db import transaction
+import uuid
 # Create your models here.
 
 
@@ -203,5 +204,33 @@ class Subscription(models.Model):
 
 
 
+class OrderForm(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='order_form')
+    form_id = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Form for {self.user.profile.unique_id}"
+
+class CustomerOrder(models.Model):
+    STATUS_CHOICES = (
+        ('pending', 'Pending'),
+        ('shipped', 'Shipped'),
+        ('delivered', 'Delivered')
+    )
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='order')
+    customer_name = models.CharField(max_length=255)
+    phone_number = models.CharField(max_length=20)
+    district = models.CharField(max_length=30, null=True, blank=True)
+    upazila = models.CharField(max_length=30, blank=True, null=True)
+    address = models.TextField()
+    product_name = models.CharField(max_length=255, null=True, blank=True)
+    extra_info = models.TextField(blank=True, null=True)
+    status = models.CharField(max_length=20,choices=STATUS_CHOICES, default='pending')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.customer_name} -> {self.user.email}"
 
 

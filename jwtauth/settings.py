@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'pgvector',
     'embedding',
     'django.contrib.postgres',
+    'settings',
     
 
     
