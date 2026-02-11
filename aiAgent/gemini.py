@@ -38,7 +38,6 @@ def generate_reply(system_promt, messages, agent_config):
             reply = response.text.strip()
             try: 
                 input_tokens = response.usage_metadata.prompt_token_count
-
                 output_tokens = response.usage_metadata.candidates_token_count
                 total_tokens = input_tokens + output_tokens
             except:
@@ -49,15 +48,32 @@ def generate_reply(system_promt, messages, agent_config):
             print(f"Gemini Input:  {input_tokens}")
             print(f"Gemini output: {output_tokens}")
             print(f"Gemini total_tokens: {total_tokens}")
-            return reply, total_tokens
+            # return reply, total_tokens
+            return {
+                "reply": reply,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "total_tokens": total_tokens,
+                "model_name": model_name,
+                "status": "success"
+            }
         else:
-            return "Sorry, I didn't understand.", 0
+            # return "Sorry, I didn't understand.", 0
+            return {
+                "reply": "Sorry, I didn't understand.",
+                "total_tokens": 0,
+                "status": "empty"
+            }
                   
     except Exception as e:
 
         print(f'Gemini API Error: {str(e)}')
-        return "The system is experiencing some problems, please try again later."
-    
+        return {
+            "reply": "The system is experiencing some problems, please try again later.",
+            "total_tokens": 0,
+            "status": "error",
+            "error_message": str(e)
+        }
 
             
 

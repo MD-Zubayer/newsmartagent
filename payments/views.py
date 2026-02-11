@@ -13,9 +13,8 @@ from django.conf import settings
 from users.authentication import CookieJWTAuthentication
 from rest_framework.exceptions import ValidationError
 from django.utils.timezone import now
-from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
-from .services.sslcommerz import create_sslcomerz_session
+
+# from .services.sslcommerz import create_sslcomerz_session
 
 # Create your views here.
 
@@ -27,6 +26,7 @@ from .services.sslcommerz import create_sslcomerz_session
 
 
 class PaymentViewSet(viewsets.ModelViewSet):
+    
     authentication_classes = [CookieJWTAuthentication]
     serializer_class = PaymentSerializer
     permission_classes = [IsAuthenticated]
@@ -36,52 +36,67 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         offer_id = request.data.get('offer_id')
+        transaction_id = request.data.get('transaction_id')
+
+        if not transaction_id:
+            return Response({"error": "Transaction ID is required for manual payment"}, status=400)
 
         try:
             offer = Offer.objects.get(id=offer_id)
             profile = request.user.profile
 
-            payment = Payment.objects.create(
+            payment = Payment(
                 profile=profile,
                 offer=offer,
                 amount=offer.price,
+                transaction_id=transaction_id,
                 status="pending"
             )
 
-            gateway_url = create_sslcomerz_session(payment)
+            payment.save()
+            print(f"DEBUG: New Payment ID created: {payment.id}")
+           
 
             return Response({
+                "message": "Payment submitted for manual verification",
                 "payment_id": payment.id,
                 "amount": offer.price,
-                "gateway_url": gateway_url
-            })
+                "status": "pending"
+            }, status=201)
 
         except Offer.DoesNotExist:
             return Response({"error": "Invalid offer"}, status=400)
 
+        except Exception as e:
+            print(f"ERROR during save: {str(e)}")
+            return Response({"error": str(e)}, status=400)
 
 
-@csrf_exempt
-def sslcomerz_ipn(request):
-    if request.method == "POST":
-        data = request.POST.dict()
-
-        tran_id = data.get("tran_id")
-        val_id = data.get("val_id")
-        status_val = data.get("status")
+class ManualPaymentCreateView(APIView):
+    def post(self, request):
+        offer_id = request.data.get('offer_id')
+        transaction_id = request.data.get('transaction_id')
+        amount = request.data.get('amount')
 
         try:
-            payment = Payment.objects.get(id=tran_id)
+            offer = Offer.objects.get(id=offer_id)
 
-            if status_val in ["VALID", "VALIDATED"]:
-                payment.status = "paid"
-                payment.transaction_id = val_id
-            else:
-                payment.status = "failed"
+            payment = Payment.objects.create(
+                profile=request.user.profile,
+                offer=offer,
+                amount=amount,
+                transaction_id=transaction_id,
+                status='pending'
+            )
 
-            payment.save()
+            return Response({
+                'message': 'Payment submitted fo verification',
+                'payment_id': payment.id
+            }, status=status.HTTP_201_CREATED)
 
-            return JsonResponse({"message": "OK"})
+        except Offer.DoesNotExist:
+            return Response({"error": "Offer not found"}, status=status.HTTP_404_NOT_FOUND)
+        
+        except Exception as e:
+            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
-        except Payment.DoesNotExist:
-            return JsonResponse({"error": "Payment not found"}, status=404)

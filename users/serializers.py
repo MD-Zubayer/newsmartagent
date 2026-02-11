@@ -28,7 +28,7 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Profile
-        fields = ["user", "id_type", "unique_id", "created_at", "updated_at"]
+        fields = ["user", "id_type", "unique_id", "created_at", "updated_at", "word_balance"]
 
 
 class UserSerializer(serializers.ModelSerializer[User]):
@@ -47,6 +47,7 @@ class UserSerializer(serializers.ModelSerializer[User]):
             "upazila",
             "gender",
             "id_type",
+            # "word_balance", 
             "created_by",
             "created_at",
             "password",
@@ -102,12 +103,13 @@ class UserRegisterSerializer(serializers.ModelSerializer[User]):
 class OfferSerializer(serializers.ModelSerializer):
     class Meta:
         model = Offer
-        fields = ["id", "name", "word", "description", "price", "duration_days", "shorthand_choices", "is_active"]
+        fields = ["id", "name","allowed_platforms", "tokens", "description", "price", "duration_days", "is_active"]
 
 
 class SubscriptionSerializer(serializers.ModelSerializer):
     offer = OfferSerializer(read_only=True)
     offer_id = serializers.PrimaryKeyRelatedField(queryset=Offer.objects.all(), source='offer', write_only=True)
+
 
     class Meta:
         model = Subscription

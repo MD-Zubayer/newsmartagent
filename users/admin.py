@@ -5,7 +5,7 @@ from django.contrib.auth import admin as auth_admin
 from django.utils.translation import gettext_lazy as _
 
 from users.forms import UserAdminChangeForm, UserAdminCreationForm
-from .models import User, Profile, Payment, Offer, Subscription
+from .models import User, Profile, Payment, Offer, Subscription, Platform
 
 # Force Django Admin to use allauth login if enabled
 if settings.DJANGO_ADMIN_FORCE_ALLAUTH:
@@ -75,23 +75,44 @@ class UserAdmin(auth_admin.UserAdmin):
 # Profile Admin
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ('user', 'id_type', 'unique_id', 'created_at', 'updated_at')
+    list_display = ('id', 'user', 'id_type','word_balance', 'unique_id', 'created_at', 'updated_at')
     search_fields = ('user__email', 'unique_id')
     list_filter = ('id_type',)
+
+@admin.register(Platform)
+class PlatformAdmin(admin.ModelAdmin):
+    list_display = ['name', 'is_active', 'offer_count']
+    list_filter = ['is_active']
+    search_fields = ['name']
+
+    @admin.display(description="Offer সংখ্যা")
+    def offer_count(self, obj):
+        return obj.offers.count()
+
 
 # Payment Admin
 @admin.register(Payment)
 class PaymentAdmin(admin.ModelAdmin):
-    list_display = ('profile','offer',  'amount', 'status', 'created_at')
+    list_display = ('id', 'profile','offer',  'amount', 'status', 'created_at')
     search_fields = ('profile__user__email',)
     list_filter = ('status',)
 
 # Offer Admin
+class PlatformInline(admin.TabularInline):
+    model = Offer.allowed_platforms.through  # through model ব্যবহার করা হচ্ছে
+    extra = 1
+    verbose_name = "প্ল্যাটফর্ম"
+    verbose_name_plural = "প্ল্যাটফর্মসমূহ"
+
+
 @admin.register(Offer)
 class OfferAdmin(admin.ModelAdmin):
-    list_display = ('name', 'word', 'shorthand_choices', 'price', 'duration_days', 'is_active', 'created_at')
-    list_filter = ('is_active', 'shorthand_choices')
-    search_fields = ('name',)
+    list_display = ['name', 'tokens', 'price', 'duration_days', 'is_active', 'platform_count']
+    inlines = [PlatformInline]
+
+    @admin.display(description="প্ল্যাটফর্ম সংখ্যা")
+    def platform_count(self, obj):
+        return obj.allowed_platforms.count()
 
 # Subscription Admin
 @admin.register(Subscription)

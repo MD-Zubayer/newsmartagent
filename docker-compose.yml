@@ -110,6 +110,32 @@ services:
     depends_on:
       - db
       - redis
+  flower:
+    image: mher/flower
+    container_name: flower
+    command: celery --broker=redis://redis:6379/0 flower --basic_auth=admin:1234
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - FLOWER_BASIC_AUTH=admin:1234
+    ports:
+      - "5555:5555"
+    depends_on:
+      - redis
+      - celery_worker
+  cloudflare-tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflare-tunnel
+    user: root
+    restart: always
+    dns:
+      - 1.1.1.1 
+    volumes:
+     
+      - /home/md-zubayer/.cloudflared:/etc/cloudflared
+    command: tunnel --config /etc/cloudflared/config-docker.yml run
+    depends_on:
+      - web
+      - n8n
 
 
 volumes:

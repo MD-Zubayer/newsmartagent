@@ -12,7 +12,7 @@ class Command(BaseCommand):
         bulk = []
         for i in range(start, end):
             bulk.append(UniqueIDPool(uid=str(i)))
-        UniqueIDPool.objects.bulk_create(bulk, ignore_conflicts=True)
+        UniqueIDPool.objects.bulk_create(bulk, batch_size=5000, ignore_conflicts=True)
         self.stdout.write(self.style.SUCCESS('IDs generated successfully'))
         
        

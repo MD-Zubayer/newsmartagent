@@ -6,6 +6,8 @@ from django.urls import reverse
 from django.conf import settings
 import random
 from datetime import datetime, timedelta
+from django.utils import timezone
+from django.db import transaction
 # Create your models here.
 
 
@@ -89,6 +91,7 @@ class Profile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')
     id_type = models.CharField(max_length=10, choices=ID_TYPE_CHOICES)
     unique_id = models.CharField(max_length=10, unique=True)
+    word_balance = models.PositiveBigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -96,16 +99,22 @@ class Profile(models.Model):
         return f"{self.user.email} | {self.id_type} | {self.unique_id}"
 
 
+
+class Platform(models.Model):
+    name = models.CharField(max_length=50, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.name
+
+
+
+
 class Offer(models.Model):
-    SHORTHAND_CHOICES = (
-        ('k', 'K'),
-        ('m', 'M'),
-        ('b', 'B'),
-        ('unlimited', 'Unlimited'),
-        ('word', 'Word')
-    )
-    word = models.PositiveIntegerField()
-    shorthand_choices = models.CharField(max_length=10, choices=SHORTHAND_CHOICES, blank=True, null=True)
+    
+    allowed_platforms = models.ManyToManyField(Platform, related_name='offers')
+    tokens = models.PositiveIntegerField()
+    shorthand_choices = models.CharField(max_length=10, blank=True, null=True)
     name = models.CharField(blank=True, null=True)
     description = models.TextField(blank=True, null=True)
     price = models.IntegerField()
@@ -114,7 +123,7 @@ class Offer(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return f'{self.name} | {self.word}| {self.shorthand_choices} | {self.price}  | {self.duration_days}'
+        return f'{self.name} | {self.tokens}| {self.shorthand_choices} | {self.price}  | {self.duration_days}'
 
 
 
@@ -125,11 +134,50 @@ class Payment(models.Model):
     status = models.CharField(max_length=20, choices=[('pending','Pending'),('paid','Paid'),('failed','Failed')])
     transaction_id = models.CharField(max_length=100, blank=True, null=True)
     gateway_response = models.JSONField(null=True, blank=True)
-    currency = models.CharField(max_length=10, default='BDT')
+    currency = models.CharField(max_length=10, default='BDT', blank=True, null=True)
     paid_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     def __str__(self):
         return f"{self.profile.user.email} - {self.amount} BDT - {self.status}"
+
+    
+    def save(self, *args, **kwargs):
+        # <!------------------# Checking if it was already paid or not -------------------------!>
+        old_status = None
+        if self.pk:
+            old_status = Payment.objects.get(pk=self.pk).status
+
+        super(Payment, self).save(*args, **kwargs)
+        print(f"Model Level DEBUG: Saved ID is {self.id}")
+            #<!----------------- If the status is now 'paid' and was not paid before -------------------!>
+        if self.status == 'paid' and old_status != 'paid':
+            #<!---------------- It is safe to use atomic transactions so that if one fails, the other does not. -------------------!>
+            with transaction.atomic():
+                profile = self.profile
+                offer = self.offer
+            #<!---------------- The new token will be added to the previous token in the profile ------------------!>
+                profile.word_balance += offer.tokens
+                profile.save()
+                from .models import Subscription
+                #<!---------------------- If you have a previous active subscription, deactivate it (since the token has gone to the profile) ----------------!>
+                Subscription.objects.filter(profile=profile, is_active=True).update(is_active=False)
+                #<! ----------------- Create subscription for new term ---------------!>
+                Subscription.objects.create(
+                    profile=profile,
+                    offer=offer,
+                    payment=self,
+                    start_date=timezone.now(),
+                    end_date=timezone.now() + timedelta(days=offer.duration_days),
+                    is_active=True
+                )
+
+
+
+
+
+
+
+
 
 
 class Subscription(models.Model):

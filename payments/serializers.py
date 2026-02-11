@@ -10,7 +10,7 @@ class PaymentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Payment
-        fields = ['id', 'offer', 'amount', 'status', 'transaction_id']
+        fields = ['id', 'offer', 'amount', 'status', 'transaction_id', 'created_at']
         
-        read_only_fields = ['amount', 'status', 'profile']
+        read_only_fields = ['id', 'amount', 'status', 'profile']
 

@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from .models import Spreadsheet
 from .serializers import SpreadsheetSerializer
-
+from embedding.utils import sync_spreadsheet_to_knowledge
 class SpreadsheetListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -46,8 +46,18 @@ class SpreadsheetDetailView(APIView):
         # partial=True দেওয়া আছে যাতে শুধু পরিবর্তিত ডাটা সেভ করা যায় (যেমন: শুধু data বা শুধু title)
         serializer = SpreadsheetSerializer(sheet, data=request.data, partial=True)
         if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data)
+           saved_sheet = serializer.save()
+
+            # ২. যদি রিকোয়েস্টে 'data' (গ্রিড ডাটা) থাকে, তবেই এমবেডিং আপডেট হবে
+           if 'data' in request.data:
+
+
+
+                print("--- Triggering Embedding Sync ---")
+                updated_rows = sync_spreadsheet_to_knowledge(request.user, saved_sheet.data)
+                print(f"Total {updated_rows} rows updated in Knowledge Base.")
+
+           return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):

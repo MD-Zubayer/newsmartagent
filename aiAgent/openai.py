@@ -35,13 +35,25 @@ def generate_openai_reply(system_promt, messages, agent_config, memory_context="
         total_tokens = input_tokens + output_tokens
 
 
-        print(f'input: {input_tokens}')
-        print(f'output_tokens: {output_tokens}')
-        print(f'total_tokens: {total_tokens}')
+        print(f'OpenAI Input: {input_tokens} | Output: {output_tokens} | Total: {total_tokens}')
+        return {
+            "reply": reply,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": total_tokens,
+            "model_name": agent_config.ai_model,
+            "status": "success"
+        }
 
-        return reply, total_tokens
 
     except Exception as e:
         print(f'OpenAi API Error: {str(e)}')
-        return "OpenAI system is currently unavailable. Please try again later.", 0
+        return {
+            "reply": "OpenAI system is currently unavailable. Please try again later.",
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "status": "error",
+            "error_message": str(e)
+        }
 

@@ -2,11 +2,6 @@ from celery import shared_task
 import requests
 import json
 from aiAgent.models import AgentAI
-from rest_framework.response import Response
-from django.shortcuts import render
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from chat.services import save_message, get_last_message
 from aiAgent.gemini import generate_reply
 from aiAgent.openai import generate_openai_reply
@@ -19,12 +14,16 @@ from aiAgent.data_processor import processor_spreadsheet_data
 import json
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-
-
-
+import time
+from embedding.models import SpreadsheetKnowledge
+from pgvector.django import CosineDistance
+from embedding.utils import get_gemini_embedding
 
 @shared_task
 def process_ai_reply_task(data):
+
+    start_time = time.time()
+
     sender_id = data.get('sender_id')
     page_id = data.get('page_id')
     request_type = data.get('type')
@@ -37,6 +36,8 @@ def process_ai_reply_task(data):
     
     try:
         agent_config = AgentAI.objects.get(page_id=page_id, is_active=True)
+        # <!---------------User profile -------------------!>
+        user_profile = agent_config.user.profile
     
     except Exception as e:
         print(f'Error: Agent not found for page_id {page_id} - {e}')
@@ -47,19 +48,20 @@ def process_ai_reply_task(data):
      # Keyword-based spreadsheet filtering logic
     sheet_context = ""
     extra_instruction = ""
-    is_keyword_matched = False
-    rows_dict = {}
+
 
     from datasheet.models import Spreadsheet
     sheet = Spreadsheet.objects.filter(user=agent_config.user).first()
     if sheet and sheet.data:
         all_grid_data = sheet.data.get('data', sheet.data)
         # Splitting messages into lowercase words
+        print(f'Debugin Spreadsheet data before processing: {all_grid_data}')
         user_words = set(text.lower().split())
         # clean grid data
 
 
         rows_dict, all_values_for_matching = processor_spreadsheet_data(all_grid_data, text)
+        print(f'Debugin spreadsheet data after process: {rows_dict} | {all_grid_data}')
 
 
         # Create an auto-keyword list from all values ​​in the spreadsheet (Product names, models, etc.)
@@ -129,7 +131,13 @@ def process_ai_reply_task(data):
     history = get_last_message(agent_config, sender_id, limit=3)
 
     try:
-        # AI reply
+
+        if user_profile.word_balance <=0:
+
+            print(f">>> User {user_profile.user.email} has 0 tokens. Aborting AI reply.")
+            return
+        #   <!---------------- AI reply -----------------!>
+
         model_choice = agent_config.ai_model.lower()
 
         if 'gpt' in model_choice:
@@ -138,22 +146,98 @@ def process_ai_reply_task(data):
         else:
             ai_response = generate_reply(full_prompt, history, agent_config=agent_config)
 
-        # # ১. রেজাল্ট চেক করা (Unpack Error থেকে বাঁচার জন্য)
-        if isinstance(ai_response, tuple) and len(ai_response) == 2:
-            reply, tokens = ai_response
-        else:
-            reply = "Please try again"
-            tokens = 0
-            print(f">>> API Error: Falling back to default message.")
+        # --- DEBUG START ---
+        print("🔍 DEBUG: AI Raw Response Type:", type(ai_response))
+        print("🔍 DEBUG: AI Raw Response Content:", ai_response)
+        # --- DEBUG END ---
+        
+        reply = "System busy."
+        input_tokens = 0
+        output_tokens = 0
+        total_tokens = 0
+        success = False
+        error_info = ""
+        # <!------------------- 1. Extracting data (Dictionary format handling) -------------------------!>
 
-        # save AI message
-        save_message(agent_config, sender_id, reply, 'assistant', tokens=tokens)
+        if isinstance(ai_response, dict):
+            reply = ai_response.get('reply', "System busy.")
+            input_tokens = ai_response.get('input_tokens', 0)
+            output_tokens = ai_response.get('output_tokens', 0)
+            total_tokens = ai_response.get('total_tokens', 0)
+
+            response_status = ai_response.get('status')
+
+            # --- DEBUG START ---
+
+            print(f"🔍 DEBUG: Status from AI: '{response_status}'")
+            print(f"🔍 DEBUG: Reply Length: {len(reply)}")
+
+       
+            success = (response_status == 'success') or len(reply) > 5
+            print(f"🔍 DEBUG: Final Success Decision: {success}")
+            # --- DEBUG END ---
+
+            if not success:
+                error_info = ai_response.get('error_message') or f'AI status: {response_status}'
+
+        else:
+            # <!----------------------# If for some reason the old tuple format comes back (Fallback) ----------------------!>
+            print("⚠️ WARNING: AI Response is NOT a dictionary!")
+            reply, total_tokens = ai_response if isinstance(ai_response, tuple) else (str(ai_response), 0)
+            input_tokens = int(total_tokens * 0.5)
+            output_tokens = total_tokens - input_tokens
+            success = True
+
+        try:
+            #<! ----------------- Subtract spent tokens from profile --------------!>
+            if success and total_tokens > 0:
+                user_profile.word_balance = max(0, user_profile.word_balance - total_tokens)
+                user_profile.save(update_fields=['word_balance'])
+                print(f"Deducted {total_tokens} tokens. Remaining: {user_profile.word_balance}")
+        except Exception as e:
+            print(f"Error deducting tokens: {e}")  
+
+        #<!----------------- 2. Response time calculation -----------------!>
+
+        duration = int((time.time() - start_time) * 1000)
+
+        # <! ----------------3. Saving data in TokenUsageLog ----------------!>
+
+        from aiAgent.models import TokenUsageLog
+        TokenUsageLog.objects.create(
+            user=agent_config.user,
+            ai_agent=agent_config,
+            sender_id=sender_id,
+            platform=data.get('type', 'messenger'),
+            model_name=model_choice,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            response_time=duration,
+            success=success,
+            error_message=error_info,
+            request_type=request_type if request_type else 'chat'
+        )
+
+
+
+        # <! ------------- save AI message ----------!>
+        save_message(agent_config, sender_id, reply, 'assistant', tokens=total_tokens)
     except Exception as e:
         print(f"AI Generation Error: {e}")
         reply = "I'm having some technical issues. Please wait a moment."
-        tokens = 0
+        total_tokens = 0
         
-    print(f' Reply : {reply} | Tokens Used : {tokens}')
+        from aiAgent.models import TokenUsageLog
+        TokenUsageLog.objects.create(
+            ai_agent = agent_config,
+            sender_id = sender_id,
+            success =False,
+            error_message = str(e),
+            model_name = model_choice
+        )
+
+    print(f' Reply : {reply} | Tokens Used : {total_tokens}')
     print(sender_id)
 
     print(">>> Calling Extractor Now!")
@@ -166,7 +250,8 @@ def process_ai_reply_task(data):
 
 
     # n8n response webhook url
-    N8N_RESPONSE_WEBHOOK = "https://n8n.srv1106977.hstgr.cloud/webhook/acba4d27-6e32-4145-8a82-b3e67dbff028"
+    N8N_RESPONSE_WEBHOOK = "https://n8n.srv1106977.hstgr.cloud/webhook/acba4d27-6e32-4145-8a82-b3e67dbff028jdslfj094"
+
     payload = {
         "sender_id": data.get('sender_id'),
         'reply': reply,
@@ -176,6 +261,9 @@ def process_ai_reply_task(data):
         'comment_id': data.get('comment_id'),
         'post_id': data.get('post_id')
     }
+
+
+    print(f'Page ID : {page_id}')
 
     try:
         response = requests.post(N8N_RESPONSE_WEBHOOK, json=payload, timeout=10)

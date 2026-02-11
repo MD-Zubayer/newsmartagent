@@ -1,5 +1,7 @@
 from rest_framework import serializers
-from aiAgent.models import AgentAI
+from aiAgent.models import AgentAI, TokenUsageLog
+
+
 
 
 class AgentAIListSerializer(serializers.ModelSerializer):
@@ -41,6 +43,7 @@ class AgentAISerializer(serializers.ModelSerializer):
     class Meta:
         model = AgentAI
         fields = [
+            'id',
             'name',
             'platform',
             'page_id',
@@ -62,25 +65,34 @@ class AgentAISerializer(serializers.ModelSerializer):
 
        # set validation serializer 
        # 
-        def validate_temperature(self, value):
+    def validate_temperature(self, value):
 
-            """
-            Temperature must be between 0.0 and 2.0.
-             """
-            if not (0.0 <= value <= 2.0):
-                raise serializers.ValidationError("Temperature must be between 0.0 and 2.0.")
 
-            return value
+        """
+        Temperature must be between 0.0 and 2.0.
+         """
+        if not (0.0 <= value <= 2.0):
 
-        def validate_max_tokens(self, value):
-            """
-            Max tokens must be at least 1.
-            """
-            if value < 1:
-                raise serializers.ValidationError("Max tokens must be at least 1.")
-            return value
+            raise serializers.ValidationError("Temperature must be between 0.0 and 2.0.")
+
+        return value
+
+    def validate_max_tokens(self, value):
+
+        """
+        Max tokens must be at least 1.
+        """
+        if value < 1:
+             raise serializers.ValidationError("Max tokens must be at least 1.")
+        return value
 
         def create(self, validated_data):
             user = self.context['request'].user
             return AgentAI.objects.create(user=user, **validated_data)
 
+
+
+class TokenUsageAnalyticsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TokenUsageLog
+        fields = '__all__'
