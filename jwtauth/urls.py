@@ -13,12 +13,20 @@ from payments.views import PaymentViewSet
 from webhooks import views as webhook_views
 from aiAgent import views as ai_views
 from datasheet import views as datasheet_views
+from man_agent.views import ManAgentConfigViewSet
+from man_agent.views import AgentDashboardStatsView
+
+
 router = DefaultRouter()
 router.register(r'users', UserViewSet, basename='user')
 router.register(r'offers', OfferViewSet, basename='offer')
 router.register(r'subscriptions', SubscriptionViewSet, basename='subscription')
 router.register(r'payments', PaymentViewSet, basename='payment')
 router.register(r'orders', OrderSubmitView, basename='order')
+router.register(r'man-agent-config', ManAgentConfigViewSet, basename='man-agent-config')
+
+
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('accounts/', include('allauth.urls')),
@@ -35,5 +43,6 @@ urlpatterns = [
     # অ্যাপ ভিত্তিক ইউআরএল
     path('webhooks/', include('webhooks.urls')),
     path('api/AgentAI/', include('aiAgent.urls')), # এই লাইনটি এখন কাজ করবে
-    path('api/datasheet/', include("datasheet.urls"))
+    path('api/datasheet/', include("datasheet.urls")),
+    path('api/agent-state/', AgentDashboardStatsView.as_view(), name='agent-stats')
 ]

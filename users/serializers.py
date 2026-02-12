@@ -3,8 +3,8 @@ from users.models import User, Subscription, Offer, Profile, Payment
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.exceptions import InvalidToken
 from users.models import CustomerOrder, OrderForm
-
-
+from django.db import transaction
+from man_agent.models import ManAgentConfig, ReferralRelation
 
 #  Custom regresh token serializer
 class CookieTokenRefreshSerializer(TokenRefreshSerializer):
@@ -34,6 +34,10 @@ class ProfileSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer[User]):
     profile = ProfileSerializer(read_only=True) # nested serializer
 
+    man_agent_unique_id = serializers.CharField(write_only=True, required=False)
+    man_agent_otp_key = serializers.CharField(write_only=True, required=False)
+    
+    
     class Meta:
         model = User
         fields = [
@@ -51,7 +55,10 @@ class UserSerializer(serializers.ModelSerializer[User]):
             "created_by",
             "created_at",
             "password",
-            "profile" #nested
+            "profile",#nested
+            'man_agent_unique_id',
+            'man_agent_otp_key',
+            
         ]
 
 
@@ -64,10 +71,53 @@ class UserSerializer(serializers.ModelSerializer[User]):
 
     def create(self, validated_data):
 
+        man_agent_unique_id = validated_data.pop('man_agent_unique_id', None)
+        man_agent_otp_key = validated_data.pop('man_agent_otp_key', None)
         password = validated_data.pop('password')
-        user = User(**validated_data)
-        user.set_password(password)  # 🔥 important
-        user.save()
+        created_by = validated_data.get('created_by')
+        
+        agent_to_link = None
+        if created_by == 'agent':
+            if not man_agent_unique_id or not man_agent_otp_key:
+                raise serializers.ValidationError({
+                    "error": "Unique ID and OTP Key are mandatory for registration through an agent."
+                })
+
+            try:
+                man_agent_profile = Profile.objects.get(unique_id=man_agent_unique_id, id_type='agent')
+
+                man_agent_config = ManAgentConfig.objects.filter(
+                    man_agent=man_agent_profile.user,
+                    otp_key=man_agent_otp_key, 
+                    is_active=True
+                ).first()
+
+                if not man_agent_config:
+                    raise serializers.ValidationError({
+                        "otp_key": "Invalid OTP "
+                    })
+                man_agent_to_link = man_agent_profile.user
+                
+            except Profile.DoesNotExist:
+                raise serializers.ValidationError({
+                    "unique_id": "Not found agent"
+                })
+
+        with transaction.atomic():
+            user = User(**validated_data)
+            user.set_password(password)
+            user.save()
+
+
+            if man_agent_to_link:
+                ReferralRelation.objects.create(
+                    man_agent=man_agent_to_link, 
+                    referred_user=user,
+                    used_otp_key=man_agent_otp_key
+                )
+        
+
+
         return user
 
 

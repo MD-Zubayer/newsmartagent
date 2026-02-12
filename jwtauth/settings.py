@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     'embedding',
     'django.contrib.postgres',
     'settings',
+    'man_agent'
     
 
     

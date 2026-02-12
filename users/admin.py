@@ -77,7 +77,7 @@ class UserAdmin(auth_admin.UserAdmin):
 # Profile Admin
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ('id', 'user', 'id_type','word_balance', 'unique_id', 'created_at', 'updated_at')
+    list_display = ('id', 'user', 'id_type','word_balance', 'unique_id', 'commission_balance', 'acount_balance', 'created_at', 'updated_at')
     search_fields = ('user__email', 'unique_id')
     list_filter = ('id_type',)
 

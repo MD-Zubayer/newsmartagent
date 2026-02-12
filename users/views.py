@@ -22,6 +22,9 @@ from django.utils.timezone import now
 from datasheet.models import Spreadsheet
 from users.models import CustomerOrder, OrderForm
 from users.serializers import CustomerOrderSerializer
+from man_agent.utils import distribute_agent_commission
+from django.db import transaction
+from rest_framework.exceptions import ValidationError
 # Create your views here.
 # Custom refresh token serializers, this set token to cookies after refresh
 
@@ -309,11 +312,17 @@ class SubscriptionViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         payment_id = self.request.data.get('payment_id')
         try:
-            payment = Payment.objects.get(id=payment_id)
-            if payment.status == 'paid':
-                serializer.save(profile=self.request.user.profile, payment=payment)
-            else:
-                raise ValidationError('Payment is not completed yet.')
+            
+            with transaction.atomic():
+            
+                payment = Payment.objects.select_for_update().get(id=payment_id)
+                if payment.status == 'paid':
+
+                    serializer.save(profile=self.request.user.profile, payment=payment, is_active=True)
+
+
+                else:
+                    raise ValidationError('Payment is not completed yet.')
         except Payment.DoesNotExist:
             raise ValidationError('Invalid Payment id')
         
